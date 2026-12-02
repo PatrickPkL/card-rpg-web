@@ -17,6 +17,8 @@ function makeMpPlayer(name, classId) {
     max_hp: definition.max_hp,
     hp: definition.max_hp,
     deck: [...MULTIPLAYER_DECK_IDS],
+    draw_pile: [],
+    discard_pile: [],
     hand: [],
     energy: 3,
     block: 0,
@@ -199,14 +201,28 @@ export class MultiplayerGame {
     this.state.draft_options = [];
     this.state.drafted = {};
     for (const player of this.state.players) {
-      player.hand = MULTIPLAYER_DECK_IDS.slice(0, 3);
+      // Cada jogador mantém seu próprio ciclo de compra e descarte.
+      player.draw_pile = this.rng.shuffle([...player.deck]);
+      player.discard_pile = [];
+      player.hand = [];
       player.energy = 3;
       player.block = 0;
     }
+    if (this.active) this.drawCards(this.active, 3);
     this.state.log.push(
       `Combate iniciado. ${this.pvp ? "Turnos alternados entre jogadores." : "Cooperação!"}`,
     );
     this.state.log.push("PASSAR TURNO: clique em PRÓXIMO JOGADOR ou use a ação End Turn.");
+  }
+
+  drawCards(player, amount = 3) {
+    for (let count = 0; count < amount; count += 1) {
+      if (!player.draw_pile.length && player.discard_pile.length) {
+        player.draw_pile = this.rng.shuffle(player.discard_pile.splice(0));
+      }
+      if (!player.draw_pile.length) break;
+      player.hand.push(player.draw_pile.pop());
+    }
   }
 
   targetFor(targetIndex, playerIndex) {
@@ -235,6 +251,7 @@ export class MultiplayerGame {
     const card = MULTIPLAYER_CARDS[cardId];
     if (player.energy < 1) return result(false, ["Energia insuficiente."]);
     player.hand.splice(handIndex, 1);
+    player.discard_pile.push(cardId);
     player.energy -= 1;
     const messages = [`${player.name} jogou ${card.name}.`];
     const forceValue = Number(player.statuses.forca || 0);
@@ -305,6 +322,10 @@ export class MultiplayerGame {
       return result(false, ["Jogador inválido."]);
     }
     const messages = [];
+    const currentPlayer = this.state.players[playerIndex];
+    if (currentPlayer.hand.length) {
+      currentPlayer.discard_pile.push(...currentPlayer.hand.splice(0));
+    }
     if (!this.pvp) {
       for (const player of this.state.players) {
         if (player.hp > 0) player.block = 0;
@@ -329,6 +350,8 @@ export class MultiplayerGame {
       const nextPlayer = this.state.players[next];
       nextPlayer.energy = 3;
       nextPlayer.block = 0;
+      nextPlayer.hand = [];
+      this.drawCards(nextPlayer, 3);
       messages.push(`PRÓXIMO JOGADOR: ${nextPlayer.name}.`);
     }
     this.state.log.push(...messages);

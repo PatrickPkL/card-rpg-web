@@ -2650,6 +2650,179 @@ body.combat-mode .app {
   margin: 0;
 }
 
+/* Direção visual: obsidiana e azul arcano */
+:root {
+  color-scheme: dark;
+  --bg: #050914;
+  --bg-soft: #0a1120;
+  --panel: rgba(11, 19, 35, 0.94);
+  --panel-strong: #101d33;
+  --line: rgba(104, 151, 211, 0.19);
+  --line-strong: rgba(119, 177, 245, 0.42);
+  --text: #edf5ff;
+  --muted: #91a5c0;
+  --gold: #7dd3fc;
+  --gold-deep: #2563a8;
+  --violet: #5ea8ff;
+  --violet-deep: #174b88;
+  --blue: #60a5fa;
+  --shadow: 0 24px 72px rgba(0, 0, 0, 0.56);
+  --radius: 18px;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 50% -20%, rgba(27, 91, 164, 0.23), transparent 54%),
+    radial-gradient(ellipse at 0% 48%, rgba(12, 47, 91, 0.18), transparent 43%),
+    radial-gradient(ellipse at 100% 88%, rgba(14, 61, 103, 0.14), transparent 42%),
+    #050914;
+}
+
+body::before {
+  background-image:
+    linear-gradient(rgba(132, 180, 237, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(132, 180, 237, 0.025) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: linear-gradient(to bottom, black, transparent 88%);
+}
+
+::selection { background: rgba(56, 139, 232, 0.42); color: #fff; }
+:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px; }
+
+.btn {
+  border-color: rgba(112, 164, 226, 0.25);
+  background: linear-gradient(180deg, rgba(34, 58, 91, 0.88), rgba(13, 25, 45, 0.96));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28), inset 0 1px rgba(255,255,255,.035);
+}
+.btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #60a5fa;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4), 0 0 22px rgba(59, 130, 246, 0.14);
+}
+.btn.primary {
+  color: #03101e;
+  border-color: rgba(186, 230, 253, .7);
+  background: linear-gradient(135deg, #bae6fd, #60a5fa 55%, #3b82f6);
+  box-shadow: 0 8px 24px rgba(37, 99, 235, .25), inset 0 1px rgba(255,255,255,.55);
+}
+.btn.primary:hover:not(:disabled) { border-color: #e0f2fe; box-shadow: 0 12px 32px rgba(37,99,235,.38); }
+.btn.secondary { background: linear-gradient(145deg, #174b88, #0b2341); border-color: rgba(96,165,250,.48); }
+.btn.ghost { background: rgba(8, 15, 28, .72); }
+.chip { border-color: rgba(111, 160, 216, .2); background: rgba(5, 12, 24, .72); }
+.chip strong, .eyebrow { color: #7dd3fc; }
+.panel {
+  border-color: rgba(104, 151, 211, .2);
+  background: linear-gradient(150deg, rgba(14, 26, 46, .96), rgba(7, 13, 25, .97));
+  box-shadow: 0 18px 52px rgba(0,0,0,.3), inset 0 1px rgba(190,220,255,.025);
+}
+.panel-title { color: #dcedff; }
+
+.menu-shell { padding-top: clamp(1.25rem, 4vh, 3rem); }
+.hero {
+  min-height: 410px;
+  border-color: rgba(96,165,250,.3);
+  background:
+    radial-gradient(ellipse at 84% 42%, rgba(37,99,235,.25), transparent 38%),
+    linear-gradient(115deg, rgba(7,14,27,.99), rgba(9,22,42,.96) 60%, rgba(9,31,57,.92)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cpath fill='none' stroke='%2360a5fa' stroke-opacity='.09' d='M60 3 111 33v54L60 117 9 87V33z'/%3E%3C/svg%3E");
+  box-shadow: 0 28px 90px rgba(0,0,0,.48), inset 0 1px rgba(219,234,254,.07);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  right: 7%; top: 50%; width: clamp(180px, 28vw, 350px); aspect-ratio: 1;
+  transform: translateY(-50%); border: 1px solid rgba(96,165,250,.14); border-radius: 50%;
+  box-shadow: 0 0 0 24px rgba(96,165,250,.025), 0 0 0 54px rgba(96,165,250,.02), inset 0 0 70px rgba(37,99,235,.08);
+  pointer-events: none;
+}
+.hero-glow { right: 5%; top: 14%; background: radial-gradient(circle, rgba(37,130,245,.26), transparent 68%); }
+.hero-text { color: #b9cce3; }
+.menu-grid .panel { min-height: 190px; }
+.footer { border-top: 1px solid var(--line); padding-top: 1rem; }
+
+.topbar, .combat-hud {
+  border-color: rgba(100, 160, 229, .24);
+  background: linear-gradient(100deg, rgba(12,23,41,.97), rgba(7,14,27,.95));
+  box-shadow: 0 12px 36px rgba(0,0,0,.3), inset 0 1px rgba(219,234,254,.035);
+}
+.identity h1 { color: #e6f2ff; }
+.map-screen .panel:first-child {
+  background: radial-gradient(circle at 12% 20%, rgba(37,99,235,.18), transparent 38%), linear-gradient(150deg, rgba(14,27,48,.98), rgba(7,14,27,.98));
+}
+.map-grid {
+  border: 1px solid rgba(96,165,250,.12); border-radius: 14px;
+  background: radial-gradient(circle at 50% 10%, rgba(37,99,235,.15), transparent 52%), linear-gradient(180deg, rgba(8,18,34,.94), rgba(3,8,17,.86));
+}
+.map-node.reachable { border-color: #60a5fa; animation-name: mapPulseBlue; }
+.map-node.reachable:hover { border-color: #dbeafe; box-shadow: 0 0 0 3px rgba(96,165,250,.2), 0 10px 24px #0008; }
+.map-node.current { box-shadow: 0 0 0 2px #7dd3fc inset, 0 0 24px rgba(56,139,232,.28); }
+.map-node.node-evento { --node-accent: #a78bfa; }
+.map-node.node-tesouro, .map-node.node-loja { --node-accent: #7dd3fc; }
+.map-legend .legend-node { background: rgba(5,12,24,.65); }
+@keyframes mapPulseBlue {
+  0%,100% { box-shadow: 0 0 0 0 rgba(96,165,250,.2), 0 7px 16px rgba(0,0,0,.3); }
+  50% { box-shadow: 0 0 0 6px rgba(96,165,250,.08), 0 0 24px rgba(56,139,232,.32); }
+}
+
+.combat-stage { background: radial-gradient(ellipse at 50% 34%, rgba(16,55,99,.13), transparent 58%); }
+.combat-hud, .combat-log-panel, .combat-controls { border-color: rgba(96,165,250,.2); }
+.hero-card {
+  border-color: rgba(96,165,250,.42);
+  background: radial-gradient(circle at 50% 18%, rgba(37,99,235,.22), transparent 54%), linear-gradient(170deg, rgba(13,26,46,.99), rgba(5,11,22,.99));
+  box-shadow: inset 0 0 40px rgba(37,99,235,.09), 0 14px 34px rgba(0,0,0,.38);
+}
+.hero-emblem { border-color: #60a5fa; background: radial-gradient(circle at 35% 25%, rgba(191,219,254,.3), transparent 45%), linear-gradient(150deg,#174b88,#071321); color:#dbeafe; box-shadow:0 0 20px rgba(59,130,246,.22); }
+.energy-orb { border-color: rgba(191,219,254,.86); background: radial-gradient(circle at 34% 26%,#e0f2fe,#2681e8 48%,#10254c 88%); }
+.enemy, .mp-player {
+  background: radial-gradient(circle at 50% 20%, rgba(37,99,235,.11), transparent 52%), linear-gradient(165deg, rgba(14,27,46,.98), rgba(6,12,23,.99));
+}
+.enemy.selected, .enemy.target { border-color: #7dd3fc; box-shadow: 0 0 0 2px rgba(125,211,252,.3), 0 0 28px rgba(37,130,235,.25); animation-name: targetPulseBlue; }
+@keyframes targetPulseBlue {
+  0%,100% { box-shadow: 0 0 0 2px rgba(125,211,252,.28), 0 0 20px rgba(37,130,235,.18); }
+  50% { box-shadow: 0 0 0 3px rgba(125,211,252,.55), 0 0 34px rgba(37,130,235,.35); }
+}
+.enemy:hover:not(:disabled) { border-color: rgba(125,211,252,.76); }
+.enemy.boss { border-color: rgba(129,172,255,.62); background: radial-gradient(circle at 50% 18%, rgba(37,99,235,.28), transparent 54%), linear-gradient(165deg, #10284a, #070e1d); box-shadow: 0 0 24px rgba(37,99,235,.2), inset 0 0 28px rgba(96,165,250,.06); }
+.enemy.boss .enemy-tier { border-color: rgba(125,211,252,.56); background: rgba(14,66,110,.32); color: #bae6fd; }
+.enemy.boss .enemy-name, .enemy.phase2 .enemy-name { color: #dbeafe; }
+.intent-badge { border-color: rgba(96,165,250,.34); background: rgba(23,74,136,.25); color: #bfdbfe; }
+.hero-tier, .enemy-tier { border-color: rgba(96,165,250,.34); background: rgba(23,74,136,.24); color: #c7e3ff; }
+.turn-state { color: #bae6fd; }
+.turn-dot { background: #60a5fa; box-shadow: 0 0 9px rgba(96,165,250,.8); }
+.combat-hand { border-color: rgba(96,165,250,.15); background: radial-gradient(circle at 50% 100%, rgba(37,99,235,.13), transparent 58%), linear-gradient(0deg, rgba(3,8,17,.82), rgba(9,18,33,.28)); }
+.card.type-ataque { --card-type: #57232f; }
+.card.type-defesa { --card-type: #174b88; }
+.card.type-habilidade { --card-type: #14504d; }
+.card.type-poder { --card-type: #35205e; }
+.card { background: radial-gradient(circle at 50% 0%, rgba(255,255,255,.07), transparent 48%), linear-gradient(165deg, var(--card-type,#1f2937), #091426 78%); }
+.card-cost { background: radial-gradient(circle at 34% 28%,#e0f2fe,#3183df 52%,#10254c 88%); border-color: rgba(191,219,254,.8); box-shadow: 0 0 12px rgba(37,99,235,.4); }
+.card.rarity-incomum { border-color: #3b82f6; }
+.card.rarity-rara, .card.rarity-lendaria { border-color: #7dd3fc; }
+.card.rarity-lendaria { box-shadow: 0 0 18px rgba(56,139,232,.24); }
+.card.rarity-rara .card-name, .card.rarity-lendaria .card-name { color: #bae6fd; }
+.card:hover:not(:disabled) { border-color: #bae6fd; box-shadow: 0 24px 48px rgba(0,0,0,.58), 0 0 26px rgba(56,139,232,.22); }
+
+.modal-overlay { background: rgba(1,5,12,.8); backdrop-filter: blur(8px); }
+.modal { border-color: rgba(96,165,250,.3); background: linear-gradient(155deg,#101e34,#070d19); box-shadow: 0 30px 100px rgba(0,0,0,.65); }
+.status-escudo, .shield-badge { border-color: rgba(96,165,250,.42); color: #bfdbfe; }
+.mp-player.active { border-color: #7dd3fc; box-shadow: 0 0 0 1px rgba(125,211,252,.35), 0 0 22px rgba(37,130,235,.17); }
+.mp-hand .mp-card { background: linear-gradient(160deg, rgba(17,40,69,.98), rgba(7,17,32,.98)); }
+.log-block { border-left-color: rgba(96,165,250,.8); color: #bfdbfe; }
+
+@media (max-width: 640px) {
+  .menu-shell { width: min(100% - 1rem, 1180px); padding-top: 1rem; }
+  .hero { min-height: 350px; padding: 1.25rem; border-radius: 22px; }
+  .hero::after { right: -22%; opacity: .6; }
+  .hero-actions > .btn { flex: 1 1 45%; }
+  .menu-grid .panel { min-height: 0; }
+  .topbar { align-items: flex-start; }
+  .combat-stage { padding: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
 /* ---- Ajustes responsivos ---- */
 
 @media (max-width: 1180px) {
