@@ -1,0 +1,14 @@
+{
+  "name": "cronicas-das-cartas-arcanas-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Versao web do card RPG Crônicas das Cartas Arcanas",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node test/parity.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

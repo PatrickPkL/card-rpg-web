@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: cronicas-das-cartas-arcanas
+    runtime: node
+    plan: free
+    rootDir: web
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: true
