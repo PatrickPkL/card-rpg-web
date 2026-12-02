@@ -41,6 +41,22 @@ export const MULTIPLAYER_CARDS = {
     "damage": 5,
     "hits": 3,
     "block": 0
+  },
+  "escudo_compartilhado": {
+    "id": "escudo_compartilhado",
+    "name": "Escudo Compartilhado",
+    "damage": 0,
+    "hits": 0,
+    "block": 0,
+    "team_block": 7
+  },
+  "pulso_restaurador": {
+    "id": "pulso_restaurador",
+    "name": "Pulso Restaurador",
+    "damage": 0,
+    "hits": 0,
+    "block": 0,
+    "team_heal": 4
   }
 };
 
@@ -50,5 +66,7 @@ export const MULTIPLAYER_DECK_IDS = [
   "barreira",
   "sopro_vital",
   "almas_compartilhadas",
-  "tempestade_espiritual"
+  "tempestade_espiritual",
+  "escudo_compartilhado",
+  "pulso_restaurador"
 ];

@@ -1,5 +1,33 @@
 import { STATUS_NAMES } from "../../shared/data/potions.js";
 
+let soundContext = null;
+
+export function playUiSound(kind = "card") {
+  if (document.body.classList.contains("muted-ui")) return;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return;
+  try {
+    soundContext ||= new AudioContextClass();
+    if (soundContext.state === "suspended") soundContext.resume();
+    const now = soundContext.currentTime;
+    const oscillator = soundContext.createOscillator();
+    const gain = soundContext.createGain();
+    const notes = { attack: [190, 92], magic: [440, 660], block: [260, 390], win: [392, 587] };
+    const [from, to] = notes[kind] || [320, 460];
+    oscillator.type = kind === "attack" ? "triangle" : "sine";
+    oscillator.frequency.setValueAtTime(from, now);
+    oscillator.frequency.exponentialRampToValueAtTime(to, now + (kind === "win" ? 0.24 : 0.11));
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + (kind === "win" ? 0.32 : 0.16));
+    oscillator.connect(gain).connect(soundContext.destination);
+    oscillator.start(now);
+    oscillator.stop(now + (kind === "win" ? 0.34 : 0.18));
+  } catch {
+    // SFX are decorative and must never interrupt an action.
+  }
+}
+
 export function h(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
@@ -250,6 +278,8 @@ export function enemyView(enemy, options = {}) {
 
 function logLineClass(line) {
   const text = normalizeKey(line);
+  if (/derrot|vitoria|chefe|fase-2|fase2/.test(text)) return "log-victory";
+  if (/turno|proximo-jogador|passar/.test(text)) return "log-turn";
   if (/dano|dano|sofre|recebe|acerta|ataca|perde/.test(text)) return "log-damage";
   if (/escudo|bloque|barreira|protege/.test(text)) return "log-block";
   if (/cura|recupera|regenera|restaura/.test(text)) return "log-heal";

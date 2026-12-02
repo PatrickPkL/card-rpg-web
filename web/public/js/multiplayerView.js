@@ -1,7 +1,7 @@
 import { CLASSES } from "../../shared/data/classes.js";
 import { MULTIPLAYER_CARDS } from "../../shared/data/multiplayer.js";
 import { MultiplayerGame } from "../../shared/multiplayer.js";
-import { clear, h, button, chip, panel, meter, logView, toast, emptyState } from "./ui.js";
+import { clear, h, button, chip, panel, meter, logView, toast, emptyState, playUiSound } from "./ui.js";
 
 function classOptions(selected) {
   return Object.entries(CLASSES).map(([classId, definition]) =>
@@ -16,6 +16,8 @@ function cardLabel(cardId) {
   if (card.damage) parts.push(`${card.damage}${card.hits > 1 ? `x${card.hits}` : ""} dano`);
   if (card.block) parts.push(`${card.block} escudo`);
   if (card.heal) parts.push(`cura ${card.heal}`);
+  if (card.team_block) parts.push(`${card.team_block} escudo para aliados`);
+  if (card.team_heal) parts.push(`cura ${card.team_heal} HP para aliados`);
   return `${card.name} · ${parts.join(" · ") || "efeito"}`;
 }
 
@@ -41,11 +43,28 @@ export class MultiplayerView {
     this.messages = [];
     this.selectedTarget = 0;
     this.ws = null;
+    this.reconnectInfo = this.readReconnectInfo();
+    this.reconnectAttempts = 0;
+    this.reconnectTimer = null;
+    this.reconnectStarted = false;
+    this.rhythmEnabled = localStorage.getItem("arcane-rhythm") !== "off";
+    this.muted = localStorage.getItem("arcane-muted") === "on";
+    document.body.classList.toggle("muted-ui", this.muted);
+    this.pendingRhythm = null;
+    this.rhythmTimeout = null;
+    this.rhythmInterval = null;
     this.keyHandler = (event) => this.handleKey(event);
   }
 
   handleKey(event) {
     if (this.screen !== "game" || event.repeat) return;
+    if (this.pendingRhythm) {
+      if (event.key === " " || event.code === "Space" || event.key === "Enter") {
+        event.preventDefault();
+        this.resolveRhythm();
+      }
+      return;
+    }
     const tag = String(event.target?.tagName || "").toLowerCase();
     if (["input", "select", "textarea", "button", "a"].includes(tag)) return;
     const data = this.data();
@@ -96,6 +115,23 @@ export class MultiplayerView {
     else if (this.screen === "finished") main.appendChild(this.renderFinished());
     shell.appendChild(main);
     this.root.appendChild(shell);
+    if (this.reconnectInfo && !this.reconnectStarted) {
+      this.reconnectStarted = true;
+      queueMicrotask(() => this.reconnectOnline());
+    }
+  }
+
+  readReconnectInfo() {
+    try { return JSON.parse(sessionStorage.getItem("arcane-mp-session") || "null"); }
+    catch { return null; }
+  }
+
+  saveReconnectInfo(info) {
+    this.reconnectInfo = info;
+    try {
+      if (info) sessionStorage.setItem("arcane-mp-session", JSON.stringify(info));
+      else sessionStorage.removeItem("arcane-mp-session");
+    } catch { /* Session storage is optional. */ }
   }
 
   renderSetup() {
@@ -218,7 +254,7 @@ export class MultiplayerView {
     this.render();
   }
 
-  connect() {
+  connect(silent = false) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const protocol = location.protocol === "https:" ? "wss" : "ws";
@@ -227,13 +263,14 @@ export class MultiplayerView {
       socket.addEventListener("open", () => resolve());
       socket.addEventListener("message", (event) => this.handleMessage(event));
       socket.addEventListener("error", () => {
-        toast("Falha ao conectar ao servidor.", "error");
+        if (!silent) toast("Falha ao conectar ao servidor.", "error");
         reject(new Error("websocket"));
       });
       socket.addEventListener("close", () => {
         if (this.ws !== socket) return;
         this.ws = null;
-        if (this.screen !== "setup") {
+        if (this.reconnectInfo) this.scheduleReconnect();
+        else if (this.screen !== "setup") {
           toast("Conexão encerrada.", "error");
           this.screen = "setup";
           this.render();
@@ -256,6 +293,29 @@ export class MultiplayerView {
       );
     } catch {
       return;
+    }
+  }
+
+  scheduleReconnect() {
+    if (this.reconnectTimer || this.reconnectAttempts >= 35) {
+      if (this.reconnectAttempts >= 35) toast("NÃ£o foi possÃ­vel reconectar. A sala pode ter expirado.", "error");
+      return;
+    }
+    this.reconnectAttempts += 1;
+    if (this.reconnectAttempts === 1) toast("ConexÃ£o perdida. Tentando reconectar...", "error");
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.reconnectOnline();
+    }, 1500);
+  }
+
+  async reconnectOnline() {
+    if (!this.reconnectInfo) return;
+    try {
+      await this.connect(true);
+      this.ws.send(JSON.stringify({ type: "reconnect_room", ...this.reconnectInfo }));
+    } catch {
+      this.scheduleReconnect();
     }
   }
 
@@ -290,9 +350,20 @@ export class MultiplayerView {
     if (message.type === "room_created" || message.type === "room_joined") {
       this.code = message.code;
       this.index = message.index;
+      if (message.token) this.saveReconnectInfo({ code: message.code, token: message.token });
       this.screen = "lobby";
       toast(`Sala ${message.code}.`);
       this.render();
+      return;
+    }
+    if (message.type === "room_reconnected") {
+      this.code = message.code;
+      this.index = message.index;
+      this.reconnectAttempts = 0;
+      this.reconnectWaitNotice = false;
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+      toast("Reconectado Ã  partida.");
       return;
     }
     if (message.type === "state") {
@@ -307,11 +378,26 @@ export class MultiplayerView {
     }
     if (message.type === "result") {
       if (Array.isArray(message.messages)) this.messages.push(...message.messages);
+      if (message.ok && this.lastActionType === "play_card") playUiSound("attack");
+      this.lastActionType = null;
       if (message.ok === false) toast(message.messages?.[0] || "Ação inválida.", "error");
       return;
     }
     if (message.type === "error") {
+      if (this.reconnectInfo && message.code === "reconnect_pending") {
+        if (!this.reconnectWaitNotice) toast("Aguardando a conexao anterior encerrar...");
+        this.reconnectWaitNotice = true;
+        this.ws?.close();
+        this.scheduleReconnect();
+        return;
+      }
       toast(message.message || "Erro.", "error");
+      if (this.reconnectInfo && message.code === "reconnect_failed") {
+        this.saveReconnectInfo(null);
+        this.reconnectAttempts = 35;
+        this.screen = "setup";
+        this.render();
+      }
       return;
     }
     if (message.type === "left_room") {
@@ -451,6 +537,12 @@ export class MultiplayerView {
           h(
             "div",
             { class: "hud-buttons" },
+            button(this.muted ? "Som: off" : "Som: on", () => {
+              this.muted = !this.muted;
+              localStorage.setItem("arcane-muted", this.muted ? "on" : "off");
+              document.body.classList.toggle("muted-ui", this.muted);
+              this.render();
+            }, { className: "ghost tiny" }),
             button("Sair", () => this.exit(), { className: "ghost tiny" }),
           ),
         ),
@@ -536,6 +628,11 @@ export class MultiplayerView {
         h("div", { class: "turn-state" }, h("span", { class: "turn-dot" }), isTurn ? `Sua vez${actor?.name ? ` · ${actor.name}` : ""}` : "Aguarde sua vez"),
         state.pvp ? h("div", { class: "target-state muted" }, "Clique em um jogador para mirar.") : null,
         button("Encerrar turno", () => this.endTurn(), { disabled: !isTurn, className: "primary big" }),
+        button(`Ritmo: ${this.rhythmEnabled ? "ON" : "OFF"}`, () => {
+          this.rhythmEnabled = !this.rhythmEnabled;
+          localStorage.setItem("arcane-rhythm", this.rhythmEnabled ? "on" : "off");
+          this.render();
+        }, { className: "ghost small", disabled: Boolean(this.pendingRhythm) }),
       ),
     );
     wrapper.appendChild(lower);
@@ -572,13 +669,40 @@ export class MultiplayerView {
             "div",
             { class: "hand-head" },
             h("h3", {}, isTurn ? `Sua vez · ${actor?.name || ""}` : "Aguarde sua vez"),
-            h("span", { class: "muted" }, "1-9 ou clique para jogar"),
+            h("span", { class: "muted" }, `Mao ${actor?.hand?.length || 0} | Compra ${actor?.draw_pile?.length || 0} | Descarte ${actor?.discard_pile?.length || 0} | 1-9`),
           ),
           hand.childElementCount ? hand : emptyState("Mão vazia."),
         ),
       );
     }
+    if (this.pendingRhythm) wrapper.appendChild(this.renderRhythmPrompt());
     return wrapper;
+  }
+
+  renderRhythmPrompt() {
+    return h("div", { class: "rhythm-overlay", role: "dialog", "aria-label": "Desafio de ritmo" },
+      h("div", { class: "rhythm-card" },
+        h("div", { class: "eyebrow" }, "Janela de tempo"),
+        h("h2", {}, "Acerte o pulso"),
+        h("p", { class: "muted" }, "Pressione Espaco, Enter ou o botao quando o pulso chegar na faixa azul."),
+        h("div", { class: "rhythm-track", "aria-hidden": "true" },
+          h("span", { class: "rhythm-sweet-spot" }), h("span", { class: "rhythm-needle" })),
+        button("Golpear no tempo", () => this.resolveRhythm(), { className: "primary big" }),
+        h("span", { class: "muted tiny-text" }, "Perfeito: +2 de dano no primeiro golpe. Erro: sem penalidade."),
+      ),
+    );
+  }
+
+  resolveRhythm() {
+    if (!this.pendingRhythm) return;
+    const { handIndex, startedAt } = this.pendingRhythm;
+    const phase = ((performance.now() - startedAt) % 1600) / 1600;
+    const success = phase >= 0.43 && phase <= 0.57;
+    this.pendingRhythm = null;
+    clearTimeout(this.rhythmTimeout);
+    clearInterval(this.rhythmInterval);
+    if (!success) toast("Fora do ritmo. O golpe ainda causa o dano normal.");
+    this.sendPlayCard(handIndex, success ? 1 : 0);
   }
 
   sendAction(action) {
@@ -589,15 +713,39 @@ export class MultiplayerView {
         player_index: action.player_index ?? data.state.active_index,
       });
       if (Array.isArray(response.messages)) this.messages.push(...response.messages);
+      if (response.ok && action.type === "play_card") playUiSound("attack");
       if (!response.ok) toast(response.messages?.[0] || "Ação inválida.", "error");
       this.screen = this.localGame.status === "finished" ? "finished" : "game";
       this.render();
       return;
     }
+    this.lastActionType = action.type;
     this.ws?.send(JSON.stringify({ type: "action", action }));
   }
 
   playCard(handIndex) {
+    const data = this.data();
+    const state = data.state;
+    const actorIndex = this.localGame ? state.active_index : data.index;
+    const actor = state.players[actorIndex];
+    const cardId = actor?.hand?.[handIndex];
+    if (this.pendingRhythm) return;
+    if (this.rhythmEnabled && Number(MULTIPLAYER_CARDS[cardId]?.damage || 0) > 0) {
+      this.pendingRhythm = { handIndex, startedAt: performance.now() };
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+        this.rhythmInterval = setInterval(() => {
+          const phase = ((performance.now() - this.pendingRhythm?.startedAt || 0) % 1600) / 1600;
+          document.querySelector(".rhythm-overlay")?.classList.toggle("in-window", phase >= 0.43 && phase <= 0.57);
+        }, 32);
+      }
+      this.rhythmTimeout = setTimeout(() => this.resolveRhythm(), 4800);
+      this.render();
+      return;
+    }
+    this.sendPlayCard(handIndex, 0);
+  }
+
+  sendPlayCard(handIndex, rhythmBonus) {
     const data = this.data();
     const state = data.state;
     const actorIndex = this.localGame ? state.active_index : data.index;
@@ -608,7 +756,7 @@ export class MultiplayerView {
       );
       if (opponent >= 0) targetIndex = opponent;
     }
-    this.sendAction({ type: "play_card", hand_index: handIndex, target_index: targetIndex });
+    this.sendAction({ type: "play_card", hand_index: handIndex, target_index: targetIndex, rhythm_bonus: rhythmBonus });
   }
 
   endTurn() {
@@ -644,6 +792,12 @@ export class MultiplayerView {
   exit() {
     document.removeEventListener("keydown", this.keyHandler);
     const socket = this.ws;
+    clearTimeout(this.rhythmTimeout);
+    clearInterval(this.rhythmInterval);
+    this.pendingRhythm = null;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.saveReconnectInfo(null);
     if (socket && socket.readyState === WebSocket.OPEN) {
       try {
         socket.send(JSON.stringify({ type: "leave_room" }));

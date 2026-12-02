@@ -27,6 +27,7 @@ function makeMpPlayer(name, classId) {
     relics: [definition.start_relic],
     gold: 0,
     ready: false,
+    connected: true,
   };
 }
 
@@ -154,6 +155,27 @@ export class MultiplayerGame {
     return false;
   }
 
+  setPlayerConnected(index, connected) {
+    const player = this.state.players[index];
+    if (!player) return false;
+    player.connected = Boolean(connected);
+    if (index < this.lobby.slots.length) this.lobby.slots[index].conectado = Boolean(connected);
+    if (!connected && this.state.status === "playing" && index === this.state.active_index) {
+      player.discard_pile.push(...player.hand.splice(0));
+      const next = this.nextIndex(index);
+      this.state.active_index = next;
+      const nextPlayer = this.state.players[next];
+      if (nextPlayer && next !== index) {
+        nextPlayer.energy = 3;
+        nextPlayer.hand = [];
+        this.drawCards(nextPlayer, 3);
+      }
+      this.state.turn += 1;
+    }
+    this.state.log.push(`${player.name} ${connected ? "reconectou" : "perdeu a conexÃ£o"}.`);
+    return true;
+  }
+
   setReady(index, ready = true) {
     if (index < 0 || index >= this.lobby.slots.length) return result(false, ["Slot inválido."]);
     this.lobby.slots[index].pronto = Boolean(ready);
@@ -178,6 +200,9 @@ export class MultiplayerGame {
     }
     if (this.state.players.some((player) => !player.ready)) {
       return result(false, ["Todos precisam estar prontos."]);
+    }
+    if (this.state.players.some((player) => player.connected === false)) {
+      return result(false, ["All players must be connected."]);
     }
     for (const player of this.state.players) player.ready = true;
     for (const slot of this.lobby.slots) {
@@ -235,7 +260,7 @@ export class MultiplayerGame {
     return alive[0];
   }
 
-  playCard(playerIndex, handIndex, targetIndex = null, force = false) {
+  playCard(playerIndex, handIndex, targetIndex = null, force = false, rhythmBonus = 0) {
     if (this.state.status !== "playing") return result(false, ["A sala ainda não iniciou."]);
     if (!force && playerIndex !== this.state.active_index) {
       return result(false, [`É a vez de ${this.active?.name || "ninguém"}.`]);
@@ -255,6 +280,8 @@ export class MultiplayerGame {
     player.energy -= 1;
     const messages = [`${player.name} jogou ${card.name}.`];
     const forceValue = Number(player.statuses.forca || 0);
+    const rhythmDamage = rhythmBonus > 0 ? 2 : 0;
+    if (rhythmDamage) messages.push("Ritmo perfeito: +2 no primeiro golpe!");
     if (this.pvp) {
       const opponents = this.state.players
         .map((_, index) => index)
@@ -271,9 +298,10 @@ export class MultiplayerGame {
         const target = this.state.players[targetIndexValue];
         const damage = Number(card.damage || 0) + forceValue;
         for (let hit = 0; hit < Number(card.hits || 1); hit += 1) {
-          const blocked = Math.min(target.block, damage);
+          const hitDamage = damage + (hit === 0 ? rhythmDamage : 0);
+          const blocked = Math.min(target.block, hitDamage);
           target.block -= blocked;
-          target.hp = Math.max(0, target.hp - (damage - blocked));
+          target.hp = Math.max(0, target.hp - (hitDamage - blocked));
         }
         messages.push(`${target.name} recebeu o ataque.`);
       }
@@ -282,9 +310,10 @@ export class MultiplayerGame {
       if (target) {
         const damage = Number(card.damage || 0) + forceValue;
         for (let hit = 0; hit < Number(card.hits || 1); hit += 1) {
-          const blocked = Math.min(Number(target.block || 0), damage);
+          const hitDamage = damage + (hit === 0 ? rhythmDamage : 0);
+          const blocked = Math.min(Number(target.block || 0), hitDamage);
           target.block = Number(target.block || 0) - blocked;
-          target.hp = Math.max(0, Number(target.hp || 0) - (damage - blocked));
+          target.hp = Math.max(0, Number(target.hp || 0) - (hitDamage - blocked));
         }
         messages.push(`${target.name} recebeu o ataque.`);
       }
@@ -298,6 +327,28 @@ export class MultiplayerGame {
       player.hp += healed;
       messages.push(`${player.name} curou ${healed} HP.`);
     }
+    if (card.team_block && !this.pvp) {
+      for (const ally of this.state.players) {
+        if (ally === player || ally.hp <= 0) continue;
+        ally.block += Number(card.team_block);
+        messages.push(`${ally.name} recebeu ${card.team_block} de Escudo compartilhado.`);
+      }
+    } else if (card.team_block) {
+      player.block += Number(card.team_block);
+      messages.push(`${player.name} ganhou ${card.team_block} de Escudo.`);
+    }
+    if (card.team_heal && !this.pvp) {
+      for (const ally of this.state.players) {
+        if (ally === player || ally.hp <= 0) continue;
+        const healed = Math.min(ally.max_hp - ally.hp, Number(card.team_heal));
+        ally.hp += healed;
+        if (healed) messages.push(`${ally.name} recuperou ${healed} HP.`);
+      }
+    } else if (card.team_heal) {
+      const healed = Math.min(player.max_hp - player.hp, Number(card.team_heal));
+      player.hp += healed;
+      messages.push(`${player.name} recuperou ${healed} HP.`);
+    }
     this.state.log.push(...messages);
     this.checkFinish();
     return result(true, messages, { card: cardId });
@@ -308,7 +359,7 @@ export class MultiplayerGame {
     if (total <= 1) return 0;
     for (let offset = 1; offset <= total; offset += 1) {
       const candidate = (current + offset) % total;
-      if (this.state.players[candidate].hp > 0) return candidate;
+      if (this.state.players[candidate].hp > 0 && this.state.players[candidate].connected !== false) return candidate;
     }
     return (current + 1) % total;
   }
@@ -432,6 +483,7 @@ export class MultiplayerGame {
         Number(payload.hand_index ?? 0),
         payload.target_index ?? null,
         Boolean(payload.force),
+        Number(payload.rhythm_bonus || 0),
       );
     }
     if (type === "end_turn" || type === "END_TURN") {

@@ -852,7 +852,7 @@ export function beginCombat(state, kind) {
   return { ok: true, enemies, log, kind };
 }
 
-export function resolveCardPlay(state, setup, handIndex, target) {
+export function resolveCardPlay(state, setup, handIndex, target, rhythmBonus = 0) {
   const player = state.player;
   if (handIndex < 0 || handIndex >= player.hand.length) {
     return { ok: false, messages: ["Carta inválida."] };
@@ -862,8 +862,14 @@ export function resolveCardPlay(state, setup, handIndex, target) {
   player.energy -= card.cost;
   player.hand.splice(handIndex, 1);
   const log = [`Você jogou ${card.name}${card.upgraded ? "+" : ""}.`];
-  for (const effect of card.effects || []) {
-    applyEffect(effect, player, setup.enemies, target, state.rng, log);
+  if (rhythmBonus > 0) log.push("Ritmo perfeito: +2 de dano no primeiro golpe!");
+  player.rhythm_damage_bonus = rhythmBonus > 0 ? 2 : 0;
+  try {
+    for (const effect of card.effects || []) {
+      applyEffect(effect, player, setup.enemies, target, state.rng, log);
+    }
+  } finally {
+    delete player.rhythm_damage_bonus;
   }
   if (card.exhaust || card.ctype === "poder") player.exhaust_pile.push(card);
   else player.discard_pile.push(card);

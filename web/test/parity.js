@@ -22,7 +22,7 @@ import {
   runEnemyPhase,
   serializeState,
 } from "../shared/run.js";
-import { createLocalGame, loopbackTest } from "../shared/multiplayer.js";
+import { createLocalGame, loopbackTest, MULTIPLAYER_DECK_IDS } from "../shared/multiplayer.js";
 import { defaultMeta } from "../shared/meta.js";
 import { makeCard } from "../shared/models.js";
 
@@ -119,10 +119,59 @@ const directEndless = createEndlessRun({ classId: "ladino", seed: 5 });
 assert.equal(directEndless.act, 6);
 assert.equal(directEndless.endless, true);
 
+const rhythmRun = createRun("guerreiro", { seed: 44 });
+const rhythmCombat = beginCombat(rhythmRun, "normal");
+rhythmRun.player.hand = [makeCard("golpe")];
+const rhythmTarget = rhythmCombat.enemies.find((enemy) => enemy.alive);
+const rhythmHp = rhythmTarget.hp;
+const rhythmBase = CARDS.golpe.effects.find((effect) => effect.type === "damage").value;
+const rhythmResult = resolveCardPlay(rhythmRun, rhythmCombat, 0, rhythmTarget, 1);
+assert.equal(rhythmResult.ok, true);
+assert.ok(rhythmTarget.hp <= rhythmHp - rhythmBase - 2, "timed hit adds its one-hit damage bonus");
+assert.ok(rhythmResult.messages.some((message) => message.includes("Ritmo perfeito")));
+assert.equal("rhythm_damage_bonus" in rhythmRun.player, false, "rhythm bonus never persists between cards");
+
 const local = createLocalGame(["A", "B"], ["guerreiro", "mago"], false, 7);
+const [mpA, mpB] = local.state.players;
+assert.notEqual(mpA.hand, mpB.hand, "players have independent hands");
+assert.notEqual(mpA.draw_pile, mpB.draw_pile, "players have independent draw piles");
+assert.equal(mpA.hand.length, 3, "active player starts with three cards");
+assert.equal(mpB.hand.length, 0, "inactive player draws on their turn");
+assert.notEqual(mpA.hand.join(","), MULTIPLAYER_DECK_IDS.slice(0, 3).join(","), "opening hand is shuffled");
 assert.equal(local.action({ type: "play_card", player_index: 0, hand_index: 0, target_index: 0 }).ok, true);
 assert.equal(local.action({ type: "end_turn", player_index: 0 }).ok, true);
+assert.equal(local.state.players[1].hand.length, 3, "next player draws a fresh hand");
 assert.equal(local.action({ type: "play_card", player_index: 1, hand_index: 0, target_index: 0 }).ok, true);
+assert.equal(local.state.players[1].discard_pile.length, 1, "played cards enter the player's discard pile");
 assert.ok(loopbackTest());
+
+const cycling = createLocalGame(["C", "D"], ["guerreiro", "guardiao"], false, 17);
+cycling.state.enemies.forEach((enemy) => { enemy.hp = 9999; enemy.max_hp = 9999; });
+for (let round = 0; round < 4; round += 1) {
+  const active = cycling.state.active_index;
+  while (cycling.active.hand.length && cycling.active.energy > 0) {
+    assert.equal(cycling.playCard(active, 0, 0).ok, true);
+  }
+  assert.equal(cycling.endTurn(active).ok, true);
+}
+assert.equal(cycling.state.players[0].hand.length, 3, "discard pile reshuffles when draw pile empties");
+
+const support = createLocalGame(["E", "F"], ["mago", "ladino"], false, 19);
+const ally = support.state.players[1];
+ally.hp -= 10;
+support.active.hand = ["pulso_restaurador", "escudo_compartilhado"];
+assert.equal(support.playCard(0, 0).ok, true, "co-op card heals an ally");
+assert.equal(ally.hp, ally.max_hp - 6, "team healing restores up to 4 HP");
+assert.equal(support.playCard(0, 0).ok, true, "co-op card protects an ally");
+assert.equal(ally.block, 7, "team shield applies to ally");
+
+const rhythmMp = createLocalGame(["G", "H"], ["ladino", "mago"], false, 23);
+const rhythmEnemy = rhythmMp.state.enemies[0];
+rhythmEnemy.hp = 9999;
+rhythmEnemy.max_hp = 9999;
+rhythmMp.active.hand = ["golpe_duplo"];
+const rhythmMpHp = rhythmEnemy.hp;
+assert.equal(rhythmMp.playCard(0, 0, 0, false, 1).ok, true);
+assert.equal(rhythmEnemy.hp, rhythmMpHp - (7 * 2 + 2), "multiplayer rhythm rewards only the first hit");
 
 console.log("Paridade e smoke tests: OK");

@@ -2,6 +2,7 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
 import { MultiplayerGame } from "../shared/multiplayer.js";
@@ -92,6 +93,10 @@ function makeRoomCode() {
   throw new Error("Não foi possível gerar código de sala.");
 }
 
+function makeReconnectToken() {
+  return crypto.randomBytes(24).toString("base64url");
+}
+
 function send(ws, payload) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;
   try {
@@ -136,24 +141,68 @@ function detach(ws) {
   if (!room) return;
   const index = room.clients.indexOf(ws);
   if (index < 0) return;
+  const token = room.tokens[index];
+  room.clients[index] = null;
+  room.game.setPlayerConnected(index, false);
+  clearTimeout(room.disconnectTimers.get(token));
+  room.disconnectTimers.set(token, setTimeout(() => {
+    const disconnectedIndex = room.tokens.indexOf(token);
+    if (disconnectedIndex < 0 || room.clients[disconnectedIndex]) return;
+    if (room.game.status === "lobby") {
+      room.game.removePlayer(disconnectedIndex);
+      room.clients.splice(disconnectedIndex, 1);
+      room.tokens.splice(disconnectedIndex, 1);
+      room.clients.push(null);
+      room.tokens.push(null);
+      room.clients.forEach((client, position) => {
+        if (client) client.roomData = { code: room.code, index: position };
+      });
+      if (!room.host || !room.clients.includes(room.host)) room.host = room.clients.find(Boolean) || null;
+    } else {
+      room.game.removePlayer(disconnectedIndex);
+    }
+    room.disconnectTimers.delete(token);
+    broadcastState(room);
+  }, 45000));
+  if (room.host === ws) room.host = room.clients.find(Boolean) || null;
+  broadcastState(room);
+  if (!room.clients.some(Boolean)) {
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = setTimeout(() => rooms.delete(room.code), 120000);
+  }
+}
+
+function leaveRoom(ws) {
+  const data = ws.roomData;
+  const room = data ? rooms.get(data.code) : null;
+  if (!room) return;
+  const index = room.clients.indexOf(ws);
+  if (index < 0) return;
+  const token = room.tokens[index];
+  clearTimeout(room.disconnectTimers.get(token));
+  room.disconnectTimers.delete(token);
   if (room.game.status === "lobby") {
     room.game.removePlayer(index);
     room.clients.splice(index, 1);
+    room.tokens.splice(index, 1);
     room.clients.push(null);
+    room.tokens.push(null);
     room.clients.forEach((client, position) => {
       if (client) client.roomData = { code: room.code, index: position };
     });
   } else {
+    room.game.setPlayerConnected(index, false);
     room.game.removePlayer(index);
     room.clients[index] = null;
+    room.tokens[index] = null;
   }
+  ws.roomData = null;
   if (room.host === ws) room.host = room.clients.find(Boolean) || null;
-  const remaining = room.clients.filter(Boolean);
-  if (!remaining.length) {
-    rooms.delete(room.code);
-    return;
-  }
   broadcastState(room);
+  if (!room.clients.some(Boolean)) {
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = setTimeout(() => rooms.delete(room.code), 120000);
+  }
 }
 
 wss.on("connection", (ws) => {
@@ -174,6 +223,35 @@ wss.on("connection", (ws) => {
     }
     const type = String(message.type || "").toLowerCase();
     const room = ws.roomData ? rooms.get(ws.roomData.code) : null;
+
+    if (type === "reconnect_room") {
+      const code = String(message.code || "").toUpperCase().trim();
+      const target = rooms.get(code);
+      const token = String(message.token || "");
+      const index = target?.tokens.indexOf(token) ?? -1;
+      if (!target || index < 0 || target.game.state.players[index]?.hp <= 0) {
+        send(ws, { type: "error", code: "reconnect_failed", message: "Reconnect token expired or invalid." });
+        return;
+      }
+      if (target.clients[index] && target.clients[index].readyState !== WebSocket.OPEN) {
+        target.clients[index].roomData = null;
+        target.clients[index] = null;
+      }
+      if (target.clients[index]) {
+        send(ws, { type: "error", message: "Este jogador jÃ¡ estÃ¡ conectado." });
+        return;
+      }
+      clearTimeout(target.cleanupTimer);
+      clearTimeout(target.disconnectTimers.get(token));
+      target.disconnectTimers.delete(token);
+      target.clients[index] = ws;
+      target.host ||= ws;
+      ws.roomData = { code, index };
+      target.game.setPlayerConnected(index, true);
+      send(ws, { type: "room_reconnected", code, index, token });
+      broadcastState(target);
+      return;
+    }
 
     if (type === "create_room") {
       if (ws.roomData) {
@@ -199,12 +277,16 @@ wss.on("connection", (ws) => {
         code,
         game,
         clients: Array.from({ length: maxPlayers }, () => null),
+        tokens: Array.from({ length: maxPlayers }, () => null),
+        disconnectTimers: new Map(),
+        cleanupTimer: null,
         host: ws,
       };
+      newRoom.tokens[0] = makeReconnectToken();
       newRoom.clients[0] = ws;
       rooms.set(code, newRoom);
       ws.roomData = { code, index: 0 };
-      send(ws, { type: "room_created", code, index: 0 });
+      send(ws, { type: "room_created", code, index: 0, token: newRoom.tokens[0] });
       broadcastState(newRoom);
       return;
     }
@@ -224,8 +306,8 @@ wss.on("connection", (ws) => {
         send(ws, { type: "error", message: "A partida já começou." });
         return;
       }
-      const index = target.clients.indexOf(null);
-      if (index < 0) {
+      const index = target.game.state.players.length;
+      if (index >= target.clients.length) {
         send(ws, { type: "error", message: "Sala cheia." });
         return;
       }
@@ -236,8 +318,9 @@ wss.on("connection", (ws) => {
         return;
       }
       target.clients[index] = ws;
+      target.tokens[index] = makeReconnectToken();
       ws.roomData = { code, index };
-      send(ws, { type: "room_joined", code, index });
+      send(ws, { type: "room_joined", code, index, token: target.tokens[index] });
       broadcastState(target);
       return;
     }
@@ -266,7 +349,7 @@ wss.on("connection", (ws) => {
     }
 
     if (type === "leave_room") {
-      detach(ws);
+      leaveRoom(ws);
       send(ws, { type: "left_room" });
       return;
     }

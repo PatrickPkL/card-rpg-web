@@ -1,7 +1,9 @@
 import { weaponBonus } from "./models.js";
 
 export function calcDamage(source, base, rng = null) {
-  let damage = base + source.getStatus("forca");
+  const rhythmBonus = Number(source.rhythm_damage_bonus || 0);
+  let damage = base + source.getStatus("forca") + rhythmBonus;
+  if (rhythmBonus) source.rhythm_damage_bonus = 0;
   if (source.getStatus("fraqueza") > 0) damage = Math.floor((damage * 3) / 4);
   if (rng && source.equipped_weapon) {
     const chance = Number(weaponBonus(source.equipped_weapon, "crit_chance", 0) || 0);

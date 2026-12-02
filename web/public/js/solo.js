@@ -10,7 +10,7 @@ import {
   reachableColumns,
 } from "../../shared/mapGen.js";
 import * as engine from "../../shared/run.js";
-import { statusText, weaponShort } from "../../shared/models.js";
+import { statusText, weaponShort, Enemy } from "../../shared/models.js";
 import { clearSave, loadGame, loadMeta, saveGame, saveMeta } from "./storage.js";
 import {
   button,
@@ -29,6 +29,7 @@ import {
   portraitMarkup,
   statLine,
   toast,
+  playUiSound,
 } from "./ui.js";
 
 function classLabel(classId) {
@@ -84,12 +85,25 @@ export class SoloGame {
     this.restUsed = false;
     this.notice = null;
     this.summary = null;
-    this.muted = false;
+    this.muted = localStorage.getItem("arcane-muted") === "on";
+    document.body.classList.toggle("muted-ui", this.muted);
+    this.rhythmEnabled = localStorage.getItem("arcane-rhythm") !== "off";
+    this.pendingRhythm = null;
+    this.rhythmTimeout = null;
+    this.rhythmInterval = null;
+    this.undoSnapshot = null;
     this.keyHandler = (event) => this.handleKey(event);
   }
 
   handleKey(event) {
     if (this.screen !== "combat" || event.repeat) return;
+    if (this.pendingRhythm) {
+      if (event.key === " " || event.code === "Space" || event.key === "Enter") {
+        event.preventDefault();
+        this.resolveRhythm();
+      }
+      return;
+    }
     const tag = String(event.target?.tagName || "").toLowerCase();
     if (["input", "select", "textarea"].includes(tag)) return;
     if (event.key === " " || event.code === "Space") {
@@ -100,12 +114,19 @@ export class SoloGame {
     if (/^[1-9]$/.test(event.key)) {
       event.preventDefault();
       this.playCard(Number(event.key) - 1);
+      return;
+    }
+    if (event.key.toLowerCase() === "z" && this.undoSnapshot) {
+      event.preventDefault();
+      this.undoLastCard();
     }
   }
 
   cleanup() {
     document.removeEventListener("keydown", this.keyHandler);
     document.body.classList.remove("combat-mode");
+    clearTimeout(this.rhythmTimeout);
+    clearInterval(this.rhythmInterval);
   }
 
   start(classId, endless = false) {
@@ -333,7 +354,26 @@ export class SoloGame {
     stage.appendChild(this.renderCombatArena());
     stage.appendChild(this.renderCombatLower());
     stage.appendChild(this.renderCombatHand());
+    if (this.pendingRhythm) stage.appendChild(this.renderRhythmPrompt());
     return stage;
+  }
+
+  renderRhythmPrompt() {
+    return h(
+      "div",
+      { class: "rhythm-overlay", role: "dialog", "aria-label": "Desafio de ritmo" },
+      h("div", { class: "rhythm-card" },
+        h("div", { class: "eyebrow" }, "Janela de impacto"),
+        h("h2", {}, "Acerte o ritmo"),
+        h("p", { class: "muted" }, "Aperte Espaço, Enter ou o botão quando o pulso entrar na faixa azul."),
+        h("div", { class: "rhythm-track", "aria-hidden": "true" },
+          h("span", { class: "rhythm-sweet-spot" }),
+          h("span", { class: "rhythm-needle" }),
+        ),
+        button("Golpear no tempo", () => this.resolveRhythm(), { className: "primary big" }),
+        h("span", { class: "muted tiny-text" }, "Acerto: +2 no primeiro golpe Â· Erro: sem penalidade"),
+      ),
+    );
   }
 
   renderCombatHud() {
@@ -462,6 +502,7 @@ export class SoloGame {
           button("Baralho", () => this.showDeck(), { className: "ghost tiny" }),
           button(this.muted ? "Som: off" : "Mudo", () => {
             this.muted = !this.muted;
+            localStorage.setItem("arcane-muted", this.muted ? "on" : "off");
             document.body.classList.toggle("muted-ui", this.muted);
             toast(this.muted ? "Som desativado." : "Som ativado.");
             this.render();
@@ -561,6 +602,13 @@ export class SoloGame {
           { class: "combat-controls-row" },
           button("Baralho", () => this.showDeck(), { className: "ghost small" }),
           button("Arsenal", () => this.showArsenal(), { className: "ghost small" }),
+          button("Desfazer", () => this.undoLastCard(), { className: "ghost small", disabled: !this.undoSnapshot, title: "Desfaz a última carta até outra ação (atalho Z)." }),
+          button(`Ritmo: ${this.rhythmEnabled ? "ON" : "OFF"}`, () => {
+            this.rhythmEnabled = !this.rhythmEnabled;
+            localStorage.setItem("arcane-rhythm", this.rhythmEnabled ? "on" : "off");
+            toast(this.rhythmEnabled ? "Ritmo ativado." : "Ritmo desativado.");
+            this.render();
+          }, { className: "ghost small", title: "Acertar ataques no tempo concede +2 de dano no primeiro golpe." }),
           button("Poções", () => this.showPotions(), { className: "ghost small" }),
         ),
       ),
@@ -585,7 +633,7 @@ export class SoloGame {
         { class: "hand-row" },
         ...player.hand.map((card, index) =>
           cardView(card, {
-            disabled: card.cost > player.energy,
+            disabled: card.cost > player.energy || Boolean(this.pendingRhythm),
             onClick: () => this.playCard(index),
           }),
         ),
@@ -597,17 +645,76 @@ export class SoloGame {
 
   playCard(index) {
     if (!this.setup) return;
+    if (this.pendingRhythm) return;
+    const card = this.run.player.hand[index];
+    const hasAttack = (card?.effects || []).some((effect) =>
+      ["damage", "damage_all", "damage_per_strike"].includes(effect.type),
+    );
+    if (this.rhythmEnabled && hasAttack) {
+      this.pendingRhythm = { cardIndex: index, startedAt: performance.now() };
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+        this.rhythmInterval = setInterval(() => {
+          const phase = ((performance.now() - this.pendingRhythm?.startedAt || 0) % 1600) / 1600;
+          document.querySelector(".rhythm-overlay")?.classList.toggle("in-window", phase >= 0.43 && phase <= 0.57);
+        }, 32);
+      }
+      this.rhythmTimeout = setTimeout(() => this.resolveRhythm(), 4800);
+      this.render();
+      return;
+    }
+    this.resolveCard(index, false);
+  }
+
+  resolveRhythm() {
+    if (!this.pendingRhythm) return;
+    const { cardIndex, startedAt } = this.pendingRhythm;
+    const phase = ((performance.now() - startedAt) % 1600) / 1600;
+    const success = phase >= 0.43 && phase <= 0.57;
+    this.pendingRhythm = null;
+    clearTimeout(this.rhythmTimeout);
+    clearInterval(this.rhythmInterval);
+    if (!success) toast("Fora do ritmo. O golpe ainda acerta normalmente.");
+    this.resolveCard(cardIndex, success);
+  }
+
+  resolveCard(index, rhythmSuccess) {
+    if (!this.setup) return;
+    this.undoSnapshot = {
+      run: engine.serializeState(this.run),
+      enemies: JSON.parse(JSON.stringify(this.setup.enemies)),
+      setupLog: [...this.setup.log],
+      messages: [...this.messages],
+      kind: this.setup.kind,
+    };
     const target = this.setup.enemies[this.selectedTarget];
-    const response = engine.resolveCardPlay(this.run, this.setup, index, target);
+    const response = engine.resolveCardPlay(this.run, this.setup, index, target, rhythmSuccess ? 1 : 0);
     if (!response.ok) {
       toast(response.messages[0] || "Ação inválida.", "error");
       return;
     }
     this.messages.push(...response.messages);
+    playUiSound(response.payload.card?.ctype === "ataque" ? "attack" : "magic");
+    if (rhythmSuccess) toast("Ritmo perfeito! +2 de dano.");
     this.afterCombatAction();
   }
 
+  undoLastCard() {
+    if (!this.undoSnapshot) return;
+    const snapshot = this.undoSnapshot;
+    this.run = engine.deserializeState(snapshot.run);
+    this.setup = {
+      enemies: snapshot.enemies.map((data) => Object.assign(new Enemy(data), data)),
+      log: [...snapshot.setupLog],
+      kind: snapshot.kind,
+    };
+    this.messages = [...snapshot.messages];
+    this.undoSnapshot = null;
+    toast("Última carta desfeita.");
+    this.render();
+  }
+
   usePotion(index) {
+    this.undoSnapshot = null;
     const response = engine.usePotion(this.run, index, this.setup);
     if (!response.ok) {
       toast(response.messages[0] || "Poção inválida.", "error");
@@ -630,7 +737,8 @@ export class SoloGame {
   }
 
   endTurn() {
-    if (!this.setup) return;
+    if (!this.setup || this.pendingRhythm) return;
+    this.undoSnapshot = null;
     const pre = engine.endPlayerTurnPre(this.run, this.setup);
     this.messages.push(...pre.messages);
     if (!pre.ok) {
@@ -647,6 +755,8 @@ export class SoloGame {
   }
 
   completeCombat() {
+    this.undoSnapshot = null;
+    playUiSound("win");
     const kind = this.setup.kind || this.run.combat_kind || "normal";
     const result = engine.finishCombat(this.run, this.setup, kind);
     this.messages.push(...result.messages);
